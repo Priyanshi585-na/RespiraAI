@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>RespiraAI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap"
+    rel="stylesheet">
+
+  <link rel="stylesheet" href="./styles.css">
+</head>
+
+<body>
+  <main>
+
+    <h1>RespiraAI</h1>
+
+    <p class="sub">
+      Upload a recording of your chest sounds. RespiraAI analyzes
+      respiratory sounds for crackles and wheezes. It does not
+      diagnose any disease.
+    </p>
+
+    <!-- AUDIO UPLOAD -->
+    <section>
+      <h2>Add a recording</h2>
+
+      <div id="drop" tabindex="0" role="button" aria-label="Choose an audio file">
+        <b>Drop a recording here, or tap to choose</b>
+        <span>WAV, MP3, M4A or OGG. Several seconds to a few minutes works best.</span>
+      </div>
+
+      <input id="file" type="file" accept="audio/*" hidden>
+
+      <div id="loaded" hidden>
+        <canvas id="wave" aria-label="Waveform of the recording"></canvas>
+
+        <audio id="player" controls></audio>
+
+        <div class="meta" id="info"></div>
+
+        <div class="row">
+          <button class="pri" id="go">Analyze recording</button>
+          <button id="clear">Remove</button>
+        </div>
+      </div>
+
+      <div id="err" class="warn" hidden role="alert"></div>
+    </section>
+
+
+    <!-- ANALYSIS RESULTS -->
+    <section id="result" hidden>
+
+      <h2>Analysis results</h2>
+
+      <div id="recordingStats" class="meta"></div>
+
+      <div class="results-layout">
+
+        <!-- LEFT COLUMN -->
+        <div class="results-main">
+
+          <div id="verdict"></div>
+
+          <div id="bars"></div>
+
+          <div id="lowconf">
+            The model is not very sure about this recording.
+          </div>
+
+          <div id="timeline"></div>
+
+        </div>
+
+
+        <!-- RIGHT COLUMN -->
+        <aside class="results-sidebar">
+
+          <h3>Window details</h3>
+
+          <div id="windowResults"></div>
+
+        </aside>
+
+      </div>
+
+      <p class="medical-note">
+        <strong>Important medical note</strong><br>
+        RespiraAI is an experimental research prototype for
+        respiratory sound classification. It does not diagnose
+        or rule out any medical condition. Model predictions
+        may be incorrect. Consult a qualified healthcare
+        professional if you have respiratory symptoms or concerns.
+      </p>
+
+    </section>
+
+
+    <!-- PREVIOUS RECORDINGS -->
+    <section>
+      <h2>Previous recordings</h2>
+
+      <div id="history">
+        <p class="note">
+          Nothing here yet. Analyzed recordings will be listed
+          on this device.
+        </p>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="./script.js"></script>
+
+</body>
+
+</html>
