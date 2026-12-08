@@ -1,5 +1,6 @@
 
 import io
+import logging
 
 import soundfile as sf
 import torch
@@ -7,21 +8,26 @@ import torchaudio
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from model import predict_recording
 
 
-# ==========================================
-# 1. INITIALIZE FASTAPI
-# ==========================================
 
 app = FastAPI(
     title="RespiraAI API",
-    description="Respiratory sound classification API",
-    version="1.0.0"
+    description="Experimental respiratory sound classification API",
+    version="1.1.0"
 )
 
-# Allow local frontend connections
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+TARGET_SR = 4000
+MAX_UPLOAD_SIZE = 40 * 1024 * 1024  
+MAX_DURATION = 300                 
+MIN_DURATION = 0.1               
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -31,16 +37,10 @@ app.add_middleware(
         "http://127.0.0.1:3000"
     ],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"]
 )
 
-TARGET_SR = 4000
-
-
-# ==========================================
-# 2. HEALTH CHECK
-# ==========================================
 
 @app.get("/")
 def home():
@@ -59,10 +59,6 @@ def health_check():
     }
 
 
-# ==========================================
-# 3. AUDIO PREPROCESSING
-# ==========================================
-
 def process_audio(audio_bytes):
 
     try:
@@ -74,7 +70,20 @@ def process_audio(audio_bytes):
     except Exception:
         raise HTTPException(
             status_code=400,
-            detail="Unable to read audio. Please upload a valid WAV file."
+            detail="Unable to decode audio. Please upload a valid WAV file."
+        )
+
+
+    if not isinstance(sr, int) or sr < 1000 or sr > 192000:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported audio sample rate."
+        )
+
+    if audio.ndim not in (1, 2):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported audio format or channel configuration."
         )
 
     if audio.size == 0:
@@ -83,14 +92,38 @@ def process_audio(audio_bytes):
             detail="Uploaded audio is empty."
         )
 
-    # Convert NumPy array to tensor
-    audio = torch.from_numpy(audio)
+    if not torch.isfinite(torch.from_numpy(audio)).all():
+        raise HTTPException(
+            status_code=400,
+            detail="Audio contains invalid numerical values."
+        )
 
-    # Convert stereo to mono
+    audio = torch.from_numpy(audio.copy())
+
     if audio.ndim == 2:
+
+        if audio.shape[1] == 0 or audio.shape[1] > 8:
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported number of audio channels."
+            )
+
         audio = audio.mean(dim=1)
 
-    # Resample to 4 kHz
+    original_duration = len(audio) / sr
+
+    if original_duration < MIN_DURATION:
+        raise HTTPException(
+            status_code=400,
+            detail="Audio recording is too short."
+        )
+
+    if original_duration > MAX_DURATION:
+        raise HTTPException(
+            status_code=400,
+            detail="Recording exceeds the maximum duration of 5 minutes."
+        )
+
     if sr != TARGET_SR:
 
         resampler = torchaudio.transforms.Resample(
@@ -100,25 +133,22 @@ def process_audio(audio_bytes):
 
         audio = resampler(audio)
 
-    return audio, sr
+    return audio, sr, original_duration
 
 
-# ==========================================
-# 4. RECORDING PREDICTION ENDPOINT
-# ==========================================
 
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
 
-    # Validate file extension
-    if not file.filename.lower().endswith(".wav"):
+    filename = file.filename or ""
+
+    if not filename.lower().endswith(".wav"):
         raise HTTPException(
             status_code=400,
             detail="Only WAV files are supported."
         )
 
-    # Read uploaded file
-    audio_bytes = await file.read()
+    audio_bytes = await file.read(MAX_UPLOAD_SIZE + 1)
 
     if not audio_bytes:
         raise HTTPException(
@@ -126,30 +156,33 @@ async def predict(file: UploadFile = File(...)):
             detail="No audio file was uploaded."
         )
 
-    # Process audio
-    audio, original_sr = process_audio(audio_bytes)
-
-    duration = len(audio) / TARGET_SR
-
-    if duration < 0.1:
+    if len(audio_bytes) > MAX_UPLOAD_SIZE:
         raise HTTPException(
-            status_code=400,
-            detail="Audio recording is too short."
+            status_code=413,
+            detail="File exceeds the maximum upload size of 40 MB."
         )
 
-    # Run model inference
-    try:
-        result = predict_recording(audio)
+    audio, original_sr, duration = await run_in_threadpool(
+        process_audio,
+        audio_bytes
+    )
 
-    except Exception as error:
+    try:
+        result = await run_in_threadpool(
+            predict_recording,
+            audio
+        )
+
+    except Exception:
+        logger.exception("RespiraAI inference failed")
+
         raise HTTPException(
             status_code=500,
-            detail=f"Prediction failed: {str(error)}"
+            detail="Prediction failed. Please try again."
         )
 
-    # Return response
     return {
-        "filename": file.filename,
+        "filename": filename,
         "original_sample_rate": original_sr,
         "processed_sample_rate": TARGET_SR,
         "duration_seconds": round(duration, 3),

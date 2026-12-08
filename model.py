@@ -55,13 +55,6 @@ model.eval()
 
 THRESHOLDS = bundle["thresholds"]
 
-print("RespiraAI model loaded successfully!")
-print("Architecture:", bundle["architecture"])
-print("Labels:", bundle["labels"])
-print("Thresholds:", THRESHOLDS)
-
-
-
 def preprocess_audio(audio):
 
     if not isinstance(audio, torch.Tensor):
@@ -132,10 +125,8 @@ def preprocess_audio(audio):
         align_corners=False
     ).squeeze(0)
 
-    # Convert to 3 channels
     mel = mel.repeat(3, 1, 1)
 
-    # ImageNet normalization
     mel = (
         mel.unsqueeze(0) - MEAN
     ) / STD
@@ -204,7 +195,6 @@ def split_audio(audio):
             start:start + TARGET_LENGTH
         ]
 
-        # Pad final incomplete window
         if len(window) < TARGET_LENGTH:
 
             window = F.pad(
@@ -241,7 +231,6 @@ def predict_recording(audio):
             "predictions": result
         })
 
-    # Average probabilities across windows
     final_results = {}
 
     for i, label in enumerate(bundle["labels"]):
